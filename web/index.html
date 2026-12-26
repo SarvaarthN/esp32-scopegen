@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ScopeGen</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M5 13c2-6 4-6 6 0s4 6 8-2"/></svg>
+    <span>ScopeGen</span>
+  </div>
+  <div id="conn" class="conn"><i></i><span>Connecting…</span></div>
+  <div class="grow"></div>
+  <div class="acq">
+    <button id="btnRun" class="btn run" title="Run / Stop  (Space)">Run</button>
+    <button id="btnSingle" class="btn" title="Single acquisition  (S)">Single</button>
+    <button id="btnAuto" class="btn" title="Autoset  (A)">Autoset</button>
+  </div>
+  <div class="tools">
+    <button id="btnPng" class="btn ghost" title="Save screenshot">PNG</button>
+    <button id="btnCsv" class="btn ghost" title="Export samples as CSV">CSV</button>
+    <button id="btnHelp" class="btn ghost icon" title="Wiring &amp; shortcuts">?</button>
+  </div>
+</header>
+
+<main class="bench">
+  <section class="display">
+    <div class="screen" id="screen">
+      <canvas id="cvGrid"></canvas>
+      <canvas id="cvTrace"></canvas>
+      <canvas id="cvOver"></canvas>
+      <div class="hud tl"><span id="hudState" class="pill">—</span><span id="hudTrig"></span></div>
+      <div class="hud tr" id="hudTime"></div>
+      <div class="hud bl" id="hudCh"></div>
+      <div class="hud br" id="hudCur"></div>
+    </div>
+    <div class="screen fft" id="fftWrap" hidden>
+      <canvas id="cvFft"></canvas>
+      <div class="hud tl" id="hudFft"></div>
+    </div>
+    <div class="meas" id="meas"></div>
+  </section>
+
+  <aside class="panel">
+    <div class="group">
+      <h3>Vertical</h3>
+      <div id="chanCards"></div>
+    </div>
+
+    <div class="group">
+      <h3>Horizontal</h3>
+      <div class="row"><span class="lbl">Time / div</span><div class="stepper" id="stTdiv"></div></div>
+      <div class="row"><span class="lbl">Trig position</span><input type="range" id="tpos" min="0" max="1" step="0.01"><output id="tposOut"></output></div>
+      <div class="row sub"><span id="rateInfo"></span></div>
+    </div>
+
+    <div class="group">
+      <h3>Trigger</h3>
+      <div class="row"><span class="lbl">Mode</span><div class="seg" id="segMode"><button data-v="0">Auto</button><button data-v="1">Normal</button><button data-v="2">Single</button></div></div>
+      <div class="row"><span class="lbl">Source</span><div class="seg" id="segSrc"><button data-v="0">CH1</button><button data-v="1">CH2</button><button data-v="2">CH3</button></div></div>
+      <div class="row"><span class="lbl">Slope</span><div class="seg" id="segEdge"><button data-v="0" title="Rising">↗ Rise</button><button data-v="1" title="Falling">↘ Fall</button></div></div>
+      <div class="row"><span class="lbl">Level</span><input type="range" id="tlvl" min="0" max="3.3" step="0.005"><output id="tlvlOut"></output><button class="btn mini" id="btn50" title="Set level to signal midpoint">50%</button></div>
+    </div>
+
+    <div class="group">
+      <h3>Analysis</h3>
+      <div class="row"><span class="lbl">Cursors</span><div class="seg" id="segCur"><button data-v="off">Off</button><button data-v="time">Time</button><button data-v="volt">Volt</button></div><select id="curCh"></select></div>
+      <div class="row"><span class="lbl">Math</span><select id="mathA"></select><select id="mathOp"><option value="off">off</option><option value="+">+</option><option value="-">−</option><option value="*">×</option></select><select id="mathB"></select></div>
+      <div class="row"><span class="lbl">Math scale</span><div class="stepper" id="stMath"></div></div>
+      <div class="row"><span class="lbl">FFT</span><label class="switch"><input type="checkbox" id="fftOn"><i></i></label><select id="fftSrc"></select><select id="fftWin"><option value="hann">Hann</option><option value="flat">Flat-top</option><option value="rect">Rect</option></select></div>
+      <div class="row"><span class="lbl">Averaging</span><select id="avg"><option value="1">Off</option><option value="2">2</option><option value="4">4</option><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></div>
+      <div class="row"><span class="lbl">XY mode</span><label class="switch"><input type="checkbox" id="xyOn"><i></i></label><span class="lbl r">Persistence</span><label class="switch"><input type="checkbox" id="persistOn"><i></i></label></div>
+    </div>
+  </aside>
+</main>
+
+<section class="gen">
+  <div class="gen-head">
+    <h2>Function generator</h2>
+    <span class="sub" id="genInfo"></span>
+    <div class="grow"></div>
+    <button class="btn ghost" id="btnSync" title="Restart both DDS channels at phase 0">Align phase</button>
+  </div>
+  <div class="gen-cards" id="genCards"></div>
+</section>
+
+<dialog id="help">
+  <h2>ScopeGen</h2>
+  <div class="help-cols">
+    <div>
+      <h4>Wiring</h4>
+      <table>
+        <tr><td><b class="c1">Scope CH1</b></td><td>GPIO36 (VP)</td></tr>
+        <tr><td><b class="c2">Scope CH2</b></td><td>GPIO39 (VN)</td></tr>
+        <tr><td><b class="c3">Scope CH3</b></td><td>GPIO34</td></tr>
+        <tr><td><b>Gen CH1</b></td><td>GPIO25 (DAC1)</td></tr>
+        <tr><td><b>Gen CH2</b></td><td>GPIO26 (DAC2)</td></tr>
+        <tr><td><b>Pulse</b></td><td>GPIO27 (LEDC)</td></tr>
+      </table>
+      <p class="note">Scope inputs take 0 to 3.1 V. Use a divider and set the probe factor for higher voltages. Jumper GPIO25→GPIO36 to see the generator on CH1.</p>
+    </div>
+    <div>
+      <h4>Shortcuts</h4>
+      <table>
+        <tr><td><kbd>Space</kbd></td><td>Run / Stop</td></tr>
+        <tr><td><kbd>S</kbd></td><td>Single</td></tr>
+        <tr><td><kbd>A</kbd></td><td>Autoset</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Time / div</td></tr>
+        <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Toggle channel</td></tr>
+        <tr><td><kbd>C</kbd> <kbd>F</kbd> <kbd>X</kbd> <kbd>P</kbd></td><td>Cursors, FFT, XY, persistence</td></tr>
+        <tr><td>Wheel on screen</td><td>Time / div (Shift: volts / div)</td></tr>
+        <tr><td>Drag markers</td><td>Position, trigger level, cursors</td></tr>
+      </table>
+    </div>
+  </div>
+  <form method="dialog"><button class="btn">Close</button></form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

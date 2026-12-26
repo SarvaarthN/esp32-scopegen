@@ -1,0 +1,23 @@
+menu "ScopeGen"
+
+    config SG_AP_SSID
+        string "Access-point SSID"
+        default "ScopeGen"
+
+    config SG_AP_PASS
+        string "Access-point password (8+ chars, empty = open)"
+        default "scopegen"
+
+    config SG_STA_SSID
+        string "Join existing Wi-Fi: SSID (empty = AP only)"
+        default ""
+
+    config SG_STA_PASS
+        string "Join existing Wi-Fi: password"
+        default ""
+
+    config SG_HOSTNAME
+        string "mDNS hostname (<name>.local)"
+        default "scopegen"
+
+endmenu
