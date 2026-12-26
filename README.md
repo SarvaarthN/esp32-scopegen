@@ -165,3 +165,7 @@ before connecting the ESP32. Never connect any of this to mains voltage.
   fewer than 10 samples per period, and the GUI warns you.
 - Both DACs and the ADC sample clock derive from the ESP32's clocks, so
   generator-to-scope timing is coherent but not lab-accurate.
+
+## License
+
+[MIT](LICENSE)
