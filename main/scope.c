@@ -206,7 +206,10 @@ static void process(const uint8_t *buf, uint32_t len)
     static uint16_t row[SC_NCH];
 
     for (uint32_t i = 0; i < len; i += SOC_ADC_DIGI_RESULT_BYTES) {
-        const adc_digi_output_data_t *p = (const void *)&buf[i];
+        /* The ESP32's I2S receiver stores 16-bit mono data with every two
+           samples swapped (2,1,4,3,...), so read each pair back to front. */
+        uint32_t j = i ^ SOC_ADC_DIGI_RESULT_BYTES;
+        const adc_digi_output_data_t *p = (const void *)&buf[j < len ? j : i];
         uint32_t ch = p->type1.channel;
         if (ch >= 8) continue;
         int slot = s_slot_of[ch];
