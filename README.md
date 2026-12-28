@@ -166,6 +166,19 @@ before connecting the ESP32. Never connect any of this to mains voltage.
 - Both DACs and the ADC sample clock derive from the ESP32's clocks, so
   generator-to-scope timing is coherent but not lab-accurate.
 
+## Test it and fix bugs
+
+Please test it out, on your own ESP32 or in demo mode with no hardware. If you find a
+bug, please fix it and open a
+[pull request](https://github.com/SarvaarthN/esp32-scopegen/pulls).
+
+Can't fix it yourself? Open an
+[issue](https://github.com/SarvaarthN/esp32-scopegen/issues) and include:
+
+- your ESP32 board and ESP-IDF version
+- what you did, what you expected and what happened instead
+- a screenshot, if it's something on the screen (the **PNG** button saves the trace)
+
 ## License
 
 [MIT](LICENSE)
