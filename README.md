@@ -21,7 +21,7 @@ For a quick self-test, jumper **GPIO25 → GPIO36** and **GPIO27 → GPIO34**.
 - Edge trigger with hysteresis: source, rising/falling slope, level, adjustable
   pre-trigger position, Auto/Normal/Single modes, and sub-sample interpolation
   to cut jitter
-- Per channel: V/div, position, DC/AC coupling, invert, probe factor (×1 to ×100)
+- Per channel: V/div, position, DC/AC coupling, invert, probe factor (×1 to ×100, or your own R1/R2 divider)
 - Measurements: frequency, period, Vpp, max, min, mean, RMS, duty
 - Time and voltage cursors, math channel (A+B, A−B, A×B), FFT (Hann, flat-top,
   or rectangular window, with peak readout), XY mode, persistence, averaging,
@@ -107,6 +107,7 @@ picked up by the loose wire, not a fault.
 | Duty / Symmetry | On-time of a square wave, or the slope balance of a triangle |
 | Phase | Shift relative to the other channel. Press **Align phase** to line both up |
 | Sweep | Moves from *Frequency* to *Stop frequency* over the sweep time |
+| Ext. amp | Shows the amplitude at the output of your own amplifier. See [Signals above 3.3 V](#signals-above-33-v) |
 
 The output can't leave the 0 to 3.3 V range, so keep offset ± half the amplitude
 inside it. The GUI warns you when the wave is clipped. For example, 2 Vpp at 1.65 V
@@ -130,12 +131,42 @@ network, and you can't tell which one you are controlling.
 
 ## Signals above 3.3 V
 
-The pins are not protected, and the probe setting only scales the displayed numbers.
+You need an external circuit for this, both to measure and to generate. The settings
+below only make the GUI show the real voltages. **They don't protect the pins.**
+
+**Measuring, with a resistor divider.** R1 goes from your signal to the pin, and R2
+from the pin to GND. On the channel card, change ×1 to **R1/R2** and enter both values:
+
+    input voltage = (pin voltage − zero) × (1 + R1/R2)
+
+- *Zero at* is the pin voltage when the input is at 0 V. Leave it at 0 for a plain
+  divider. If yours is biased to accept negative voltages, connect its input to GND
+  and press **Set zero**.
+- The line below the fields shows the range you can measure. For example, 18 kΩ and
+  2 kΩ give ×10, or 0 to 31 V.
+
+**Generating, with a non-inverting op-amp.** R1 goes from the inverting input to
+ground, and R2 from the output to the inverting input. On the generator card, turn on
+**Ext. amp** and enter both values. **Amp output** is then the voltage after the
+amplifier, and the line below shows what the pin makes:
+
+    amplifier output = pin voltage × (1 + R2/R1)
+
+The amplifier's supply still limits the output, and the GUI can't know that limit.
+These settings are saved in your browser, not on the board.
+
 These reference designs add a protected ÷10 input (about ±14 V) and an output
 amplifier for up to 24 Vpp from a 30 V supply:
 
 - [741 op-amp version](docs/amplifier-opamp-741.png)
 - [NPN transistor version](docs/amplifier-npn.png)
+
+| Circuit | Scope setting | Generator setting |
+|---|---|---|
+| 741 | R1 18k, R2 2k, zero 1.485 V | R1 10k, R2 82k |
+| NPN | R1 18k, R2 2k, zero 1.485 V | R1 1k, R2 9k (a stand-in for its gain of about 10) |
+
+R2 is 2k here because the two 4 kΩ resistors at the pin act together as 2 kΩ.
 
 Both have been simulated but not yet built, so follow the checks on each diagram
 before connecting the ESP32. Never connect any of this to mains voltage.
@@ -154,7 +185,7 @@ before connecting the ESP32. Never connect any of this to mains voltage.
 ## Limits worth knowing
 
 - **Input range is about 0.1 to 3.1 V.** The ESP32 ADC is non-linear near both ends.
-  For larger signals, use a resistor divider and set the matching probe factor.
+  For larger signals, use a resistor divider and enter its values as R1/R2.
   Never drive an input below 0 V or above 3.3 V.
 - **Bandwidth:** for a usable picture, keep signals below about 1/10 of the
   per-channel sample rate. Fewer enabled channels means a faster rate per

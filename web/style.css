@@ -177,6 +177,10 @@ output { min-width: 62px; text-align: right; color: var(--text); font-size: 12px
 .ccard .crow select { font-size: 12px; }
 .ccard .crow input[type=range] { min-width: 40px; }
 .inv.on { color: var(--c); border-color: var(--c); }
+.ccard .cdiv { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 4px 6px; align-items: end; margin-top: 7px; }
+.ccard .cdiv[hidden], .ccard.off .cdiv { display: none; }
+.ccard .cdiv .num { width: 100%; min-width: 0; padding-left: 5px; padding-right: 5px; font-size: 12px; }
+.ccard .cdiv .hint { grid-column: 1 / -1; }
 
 /* ------------------------------------------------------------- generator */
 .gen { padding: 16px 18px 22px; }
@@ -221,6 +225,8 @@ output { min-width: 62px; text-align: right; color: var(--text); font-size: 12px
 .arb-presets { display: flex; gap: 4px; flex-wrap: wrap; }
 .arb-presets button { font-size: 11px; padding: 2px 8px; }
 .hint { color: var(--faint); font-size: 11px; }
+.ext .hint { flex-basis: 100%; }
+.ext .hint:empty { display: none; }
 .clip { color: var(--warn); font-size: 11px; min-height: 15px; }
 
 /* ------------------------------------------------------------- dialog */

@@ -52,7 +52,8 @@ const S = {
   pulse: { on: 0, freq: 1000, duty: 50, actual: 0 },
   info: { dds: 100000, adcmax: 600000, points: 1000 },
   // client-side only (persisted)
-  ch: [0, 1, 2].map(i => ({ vdiv: 2, pos: [1.84, -0.83, -3.49][i], ac: false, probe: 1, inv: false })),
+  ch: [0, 1, 2].map(i => ({ vdiv: 2, pos: [1.84, -0.83, -3.49][i], ac: false, probe: 1, r1: 18000, r2: 2000, zero: 0, inv: false })),
+  ext: [0, 1].map(() => ({ on: false, r1: 10000, r2: 82000 })),   // amplifier after each DAC
   math: { op: 'off', a: 0, b: 1, vdiv: 1, pos: 0 },
   disp: { cursors: 'off', curCh: 0, fft: false, fftSrc: 0, fftWin: 'hann', xy: false, persist: false, avg: 1 },
   cur: { t1: 3, t2: 7, v1: 1.5, v2: -1.5 },
@@ -60,7 +61,16 @@ const S = {
   lastMode: 0,
 };
 
-const LOCAL_KEYS = ['ch', 'math', 'disp', 'cur'];
+/* External circuits. The board only knows pin voltages; these convert them.
+   probe 0 = custom divider: input -R1- pin -R2- ground, where `zero` is the pin
+   voltage at 0 V in (not 0 when the divider is biased to accept negative input). */
+const ratio = ch => ch.probe ? ch.probe : 1 + ch.r1 / ch.r2;
+const zeroV = ch => ch.probe ? 0 : ch.zero;
+const toInput = (ch, v) => (v - zeroV(ch)) * ratio(ch);
+const toPin = (ch, v) => v / ratio(ch) + zeroV(ch);
+const extGain = i => S.ext[i].on ? 1 + S.ext[i].r2 / S.ext[i].r1 : 1;     // non-inverting amplifier
+
+const LOCAL_KEYS = ['ch', 'ext', 'math', 'disp', 'cur'];
 function saveLocal() {
   const o = {};
   for (const k of LOCAL_KEYS) o[k] = S[k];
@@ -215,7 +225,7 @@ function displayed(frame) {
     const ch = S.ch[c], a = new Float32Array(d.length);
     let mean = 0, cnt = 0;
     for (let k = 0; k < d.length; k++) {
-      a[k] = d[k] * ch.probe;
+      a[k] = toInput(ch, d[k]);
       if (!isNaN(a[k])) { mean += a[k]; cnt++; }
     }
     mean = cnt ? mean / cnt : 0;
@@ -406,7 +416,7 @@ function overlay() {
   // trigger level & position
   if (!(sc.tmode === 0 && sc.tdiv >= 0.1)) {
     const c = sc.tsrc, ch = S.ch[c];
-    const lv = sc.tlvl * ch.probe - (ch.ac ? ch._mean || 0 : 0);
+    const lv = toInput(ch, sc.tlvl) - (ch.ac ? ch._mean || 0 : 0);
     const y = clamp(yOf(ch.inv ? -lv : lv, ch.vdiv, ch.pos), 8 * DPR, H - 8 * DPR);
     marker(g, W, y, 'left', CH_COLORS[c], 'T');
     g.setLineDash([3 * DPR, 5 * DPR]); g.strokeStyle = CH_COLORS[c] + '55'; g.lineWidth = DPR;
@@ -515,7 +525,7 @@ function hud() {
   else if (acq.state === 'trig') { txt = "TRIG'D"; cls = 'trig'; }
   else { txt = 'AUTO'; cls = 'auto'; }
   st.textContent = txt; st.className = 'pill ' + cls;
-  setHTML('#hudTrig', `<span style="color:${CH_COLORS[sc.tsrc]}">CH${sc.tsrc + 1}</span> ${sc.tedge ? '↘' : '↗'} ${si(sc.tlvl * S.ch[sc.tsrc].probe, 'V', 3)}`);
+  setHTML('#hudTrig', `<span style="color:${CH_COLORS[sc.tsrc]}">CH${sc.tsrc + 1}</span> ${sc.tedge ? '↘' : '↗'} ${si(toInput(S.ch[sc.tsrc], sc.tlvl), 'V', 3)}`);
   const fs = f ? 1 / f.dt : NaN;
   setHTML('#hudTime', `${si(sc.tdiv, 's', 3)}/div · ${si(fs, 'S/s', 3)}` + (S.disp.avg > 1 ? ` · avg ${acq.avgCount}/${S.disp.avg}` : ''));
   $('#rateInfo').textContent = f ? `${si(fs, 'S/s', 3)} per channel · ${f.n} pts` : '';
@@ -523,7 +533,7 @@ function hud() {
   const parts = [];
   for (let c = 0; c < 3; c++) if (sc.en & (1 << c)) {
     const ch = S.ch[c];
-    parts.push(`<span style="color:${CH_COLORS[c]}">${c + 1}</span> ${si(ch.vdiv, 'V', 3)}${ch.ac ? ' AC' : ''}${ch.probe !== 1 ? ' ×' + ch.probe : ''}`);
+    parts.push(`<span style="color:${CH_COLORS[c]}">${c + 1}</span> ${si(ch.vdiv, 'V', 3)}${ch.ac ? ' AC' : ''}${ratio(ch) !== 1 ? ' ×' + +ratio(ch).toPrecision(3) : ''}`);
   }
   if (S.math.op !== 'off') parts.push(`<span style="color:${MATH_COLOR}">M</span> ${si(S.math.vdiv, S.math.op === '*' ? 'V²' : 'V', 3)}`);
   setHTML('#hudCh', parts.join(''));
@@ -624,7 +634,7 @@ function setupScreen() {
       let v = ((H / 2 - p.y) / dy - ch.pos) * ch.vdiv;
       if (ch.inv) v = -v;
       if (ch.ac) v += ch._mean || 0;
-      S.scope.tlvl = +clamp(v / ch.probe, 0, 3.3).toFixed(3);
+      S.scope.tlvl = +clamp(toPin(ch, v), 0, 3.3).toFixed(3);
       syncScope(); sendScope();
     } else if (drag.kind === 'tpos') {
       S.scope.tpos = +clamp(p.x / W, 0.05, 0.95).toFixed(3);
@@ -715,9 +725,16 @@ function buildChannels() {
       </div>
       <div class="crow">
         <div class="seg cp"><button data-v="DC">DC</button><button data-v="AC">AC</button></div>
-        <select class="pr" title="Probe attenuation">${[1, 2, 5, 10, 100].map(p => `<option value="${p}">×${p}</option>`).join('')}</select>
+        <select class="pr" title="Probe attenuation">${[1, 2, 5, 10, 100].map(p => `<option value="${p}">×${p}</option>`).join('')}<option value="0">R1/R2</option></select>
         <button class="btn mini inv" title="Invert">INV</button>
         <input type="range" class="ps" min="-4" max="4" step="0.05" title="Position (or drag the marker on screen)">
+      </div>
+      <div class="cdiv" hidden>
+        <label class="field" title="From your signal to the pin"><span>R1</span><input class="num" data-k="r1"></label>
+        <label class="field" title="From the pin to ground"><span>R2</span><input class="num" data-k="r2"></label>
+        <label class="field" title="Pin voltage when the input is at 0 V"><span>Zero at</span><input class="num" data-k="zero"></label>
+        <button class="btn mini setz" title="Ground the input first, then press">Set zero</button>
+        <div class="hint"></div>
       </div>`;
     host.appendChild(el);
     const r = {
@@ -725,11 +742,20 @@ function buildChannels() {
       en: $('.en', el),
       vd: stepper($('.vd', el), () => S.ch[c].vdiv, d => stepVdiv(c, d), v => si(v, 'V', 3) + '/div'),
       cp: seg($('.cp', el), () => S.ch[c].ac ? 'AC' : 'DC', v => { S.ch[c].ac = v === 'AC'; changed(); }),
-      pr: $('.pr', el), inv: $('.inv', el), ps: $('.ps', el),
+      pr: $('.pr', el), inv: $('.inv', el), ps: $('.ps', el), div: $('.cdiv', el), fields: [],
     };
     const changed = () => { syncChannels(); clearPersist(); saveLocal(); dirty.over = true; };
     r.en.onchange = () => { S.scope.en ^= 1 << c; syncChannels(); sendScope(); };
     r.pr.onchange = () => { S.ch[c].probe = +r.pr.value; changed(); syncScope(); };
+    const dspec = { r1: { unit: 'Ω', min: 0, max: 1e8, log: true }, r2: { unit: 'Ω', min: 1, max: 1e8, log: true }, zero: { unit: 'V', min: 0, max: 3.3, step: 0.005, digits: 4 } };
+    for (const inp of $$('.cdiv input', el)) {
+      const k = inp.dataset.k;
+      r.fields.push(numField(inp, { ...dspec[k], get: () => S.ch[c][k], set: v => { S.ch[c][k] = v; changed(); syncScope(); } }));
+    }
+    $('.setz', el).onclick = () => {
+      const f = acq.frame, m = f && f.data[c] && measure(f.data[c], f.dt, f.roll ? f.valid : 0);
+      if (m) { S.ch[c].zero = +m.mean.toFixed(3); changed(); syncScope(); }
+    };
     r.inv.onclick = () => { S.ch[c].inv = !S.ch[c].inv; changed(); };
     r.ps.oninput = () => { S.ch[c].pos = +r.ps.value; changed(); };
     r.ps.ondblclick = () => { S.ch[c].pos = 0; changed(); };
@@ -743,6 +769,9 @@ function syncChannels() {
     r.el.classList.toggle('off', !on);
     r.vd._sync(); r.cp._sync();
     r.pr.value = ch.probe;
+    r.div.hidden = !!ch.probe;
+    r.fields.forEach(f => f._sync());
+    $('.hint', r.div).textContent = `×${+ratio(ch).toPrecision(3)} · reads ${si(toInput(ch, 0), 'V', 3)} to ${si(toInput(ch, 3.1), 'V', 3)}`;
     r.inv.classList.toggle('on', ch.inv);
     r.ps.value = ch.pos;
   });
@@ -763,7 +792,7 @@ function buildScopePanel() {
   ui.src = seg($('#segSrc'), () => S.scope.tsrc, v => { S.scope.tsrc = v; syncScope(); sendScope(); });
   ui.edge = seg($('#segEdge'), () => S.scope.tedge, v => { S.scope.tedge = v; syncScope(); sendScope(); });
   $('#tpos').oninput = e => { S.scope.tpos = +e.target.value; syncScope(); sendScope(); };
-  $('#tlvl').oninput = e => { S.scope.tlvl = +e.target.value / S.ch[S.scope.tsrc].probe; syncScope(); sendScope(); };
+  $('#tlvl').oninput = e => { S.scope.tlvl = +clamp(toPin(S.ch[S.scope.tsrc], +e.target.value), 0, 3.3).toFixed(4); syncScope(); sendScope(); };
   $('#btn50').onclick = () => {
     const m = acq.frame && acq.frame.data[S.scope.tsrc] && measure(acq.frame.data[S.scope.tsrc], acq.frame.dt);
     if (m) { S.scope.tlvl = +m.mid.toFixed(3); syncScope(); sendScope(); }
@@ -807,10 +836,10 @@ function syncScope() {
   ui.tdiv._sync(); ui.mode._sync(); ui.src._sync(); ui.edge._sync();
   $('#tpos').value = sc.tpos;
   $('#tposOut').textContent = Math.round(sc.tpos * 100) + ' %';
-  const pr = S.ch[sc.tsrc].probe, lv = $('#tlvl');
-  lv.max = 3.3 * pr; lv.step = 0.005 * pr; lv.value = sc.tlvl * pr;
+  const src = S.ch[sc.tsrc], lv = $('#tlvl');
+  lv.min = toInput(src, 0); lv.max = toInput(src, 3.3); lv.step = 0.005 * ratio(src); lv.value = toInput(src, sc.tlvl);
   lv.style.setProperty('--c', CH_COLORS[sc.tsrc]);
-  $('#tlvlOut').textContent = si(sc.tlvl * pr, 'V', 3);
+  $('#tlvlOut').textContent = si(toInput(src, sc.tlvl), 'V', 3);
   const run = $('#btnRun');
   run.textContent = sc.run ? 'Stop' : 'Run';
   run.className = 'btn run ' + (sc.run ? 'on' : 'off');
@@ -894,8 +923,8 @@ function buildGenerator() {
       <div class="waves">${WAVES.map(([n, d], k) => `<button data-v="${k}" title="${n}">${icon(d)}</button>`).join('')}</div>
       <div class="fields">
         <label class="field"><span>Frequency</span><input class="num" data-k="freq"></label>
-        <label class="field"><span>Amplitude</span><input class="num" data-k="amp"></label>
-        <label class="field"><span>Offset</span><input class="num" data-k="off"></label>
+        <label class="field"><span class="al">Amplitude</span><input class="num" data-k="amp"></label>
+        <label class="field"><span class="ol">Offset</span><input class="num" data-k="off"></label>
         <label class="field duty"><span class="dl">Duty cycle</span><input class="num" data-k="duty"></label>
         <label class="field ph"><span>Phase</span><input class="num" data-k="phase"></label>
       </div>
@@ -908,6 +937,12 @@ function buildGenerator() {
         <label class="field"><span>Stop frequency</span><input class="num" data-k="f2"></label>
         <label class="field"><span>Sweep time</span><input class="num" data-k="stime"></label>
         <div class="seg sl"><button data-v="0">Lin</button><button data-v="1">Log</button></div>
+      </div>
+      <div class="sweep ext">
+        <label class="switch"><input type="checkbox" class="xt"><i></i></label><span class="lbl" title="Set this if the pin drives a non-inverting amplifier with gain 1 + R2/R1">Ext. amp</span>
+        <label class="field" title="Feedback network: inverting input to ground"><span>R1</span><input class="num" data-x="r1"></label>
+        <label class="field" title="Feedback network: output to inverting input"><span>R2</span><input class="num" data-x="r2"></label>
+        <span class="hint xinfo"></span>
       </div>
       <div class="clip"></div>`;
     host.appendChild(el);
@@ -927,8 +962,17 @@ function buildGenerator() {
       f2: { unit: 'Hz', min: 0.01, max: 50000, log: true, digits: 7 },
       stime: { unit: 's', min: 0.01, max: 1000, log: true, digits: 3 },
     };
-    for (const inp of $$('input.num', el)) {
+    for (const inp of $$('input[data-x]', el)) {
+      const k = inp.dataset.x;
+      r.fields[k] = numField(inp, { unit: 'Ω', min: 1, max: 1e8, log: true, get: () => S.ext[i][k], set: v => { S.ext[i][k] = v; saveLocal(); syncGen(i); } });
+    }
+    $('.xt', el).onchange = e => { S.ext[i].on = e.target.checked; saveLocal(); syncGen(i); };
+    for (const inp of $$('input[data-k]', el)) {
       const k = inp.dataset.k;
+      if (k === 'amp') {                       // shown at the amplifier output, stored and sent as pin volts
+        r.fields.amp = numField(inp, { ...spec.amp, max: Infinity, get: () => g().amp * extGain(i), set: v => { g().amp = +clamp(v / extGain(i), 0, 3.3).toFixed(4); upd(); } });
+        continue;
+      }
       r.fields[k] = numField(inp, { ...spec[k], max: k === 'freq' || k === 'f2' ? nyq() : spec[k].max, get: () => g()[k], set: v => { g()[k] = v; upd(); } });
     }
     $('.sw', el).onchange = e => { g().sweep = +e.target.checked; upd(); };
@@ -1052,7 +1096,13 @@ function syncGen(i) {
   const dutyF = r.fields.duty.closest('.field');
   dutyF.classList.toggle('dim', !(g.wave === 1 || g.wave === 2));
   $('.dl', dutyF).textContent = g.wave === 2 ? 'Symmetry' : 'Duty cycle';
-  $('.sweep .switch input', r.el).checked = !!g.sweep;
+  const x = S.ext[i], pin = ['GPIO25', 'GPIO26'][i];
+  $('.xt', r.el).checked = x.on;
+  $('.ext', r.el).classList.toggle('off', !x.on);
+  $('.xinfo', r.el).textContent = x.on ? `×${+extGain(i).toPrecision(3)} · ${pin} makes ${si(g.amp, 'Vpp', 3)}` : '';
+  $('.al', r.el).textContent = x.on ? 'Amp output' : 'Amplitude';
+  $('.ol', r.el).textContent = x.on ? 'Pin offset' : 'Offset';
+  $('.sw', r.el).checked = !!g.sweep;
   $('.sweep', r.el).classList.toggle('off', !g.sweep);
   $('.sweep', r.el).hidden = noFreq;
   r.sl._sync();
@@ -1120,7 +1170,7 @@ async function autoset() {
     const f = m[src].freq;
     if (f > 0) S.scope.tdiv = TDIVS.find(t => t * DIV_X >= 2.5 / f) || TDIVS[TDIVS.length - 1];
     S.scope.tsrc = src;
-    S.scope.tlvl = +(m[src].mid / S.ch[src].probe).toFixed(3);
+    S.scope.tlvl = +toPin(S.ch[src], m[src].mid).toFixed(3);
     const band = DIV_Y / chans.length;                  // stack channels in bands
     chans.forEach((c, k) => {
       const ch = S.ch[c], mm = m[c];
@@ -1134,7 +1184,7 @@ async function autoset() {
 }
 function autoMeasure() {
   const f = acq.frame;
-  return [0, 1, 2].map(c => f && f.data[c] && (S.scope.en & (1 << c)) ? measure(f.data[c].map(v => v * S.ch[c].probe), f.dt, f.roll ? f.valid : 0) : null);
+  return [0, 1, 2].map(c => f && f.data[c] && (S.scope.en & (1 << c)) ? measure(f.data[c].map(v => toInput(S.ch[c], v)), f.dt, f.roll ? f.valid : 0) : null);
 }
 
 /* ================================================================ export */
